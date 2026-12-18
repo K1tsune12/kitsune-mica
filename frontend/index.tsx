@@ -1,4 +1,4 @@
-import { callable, ConfirmModal, definePlugin, DialogControlsSection, IconsModule, pluginSelf, showModal } from '@steambrew/client';
+import { callable, ConfirmModal, definePlugin, DialogControlsSection, IconsModule, pluginSelf, showModal, ToggleField } from '@steambrew/client';
 import { UpdateCheckField } from './UpdateCheck';
 
 type OriginalOpenFunction = (url?: string | URL, target?: string, features?: string, replace?: boolean) => Window | null;
@@ -41,13 +41,37 @@ window.open = function (url?: string | URL, target?: string, features?: string, 
 
 const ShowAlertMessage = (strTitle: string, strMessage: string) => showModal(<ConfirmModal strTitle={strTitle} strDescription={strMessage} />);
 
-// Settings page in Millennium's sidebar. Mica has no options of its own yet,
-// so the page only holds the update check.
-const SettingsPanel = () => (
-	<DialogControlsSection>
-		<UpdateCheckField />
-	</DialogControlsSection>
-);
+const { useState, useEffect } = (window as any).SP_REACT as {
+	useState: <T>(v: T) => [T, (v: T) => void];
+	useEffect: (cb: () => void, deps?: unknown[]) => void;
+};
+
+const getSteadyGlass = callable<[], string>('GetSteadyGlass');
+const setSteadyGlass = callable<[{ enabled: boolean }], string>('SetSteadyGlass');
+
+// Settings page in Millennium's sidebar.
+const SettingsPanel = () => {
+	const [steady, setSteady] = useState<boolean | null>(null);
+	useEffect(() => {
+		getSteadyGlass().then((v) => setSteady(v === 'true'));
+	}, []);
+
+	return (
+		<DialogControlsSection>
+			<ToggleField
+				label="Same glass with or without focus"
+				description="Keeps Steam's clear glass when its window is active. Off: Windows draws the active window darker and greyer, like Mica."
+				checked={steady ?? true}
+				disabled={steady === null}
+				onChange={(checked: boolean) => {
+					setSteady(checked);
+					setSteadyGlass({ enabled: checked }).then((v) => setSteady(v === 'true'));
+				}}
+			/>
+			<UpdateCheckField />
+		</DialogControlsSection>
+	);
+};
 
 export default definePlugin(() => {
 	pluginSelf.ShowAlertMessage = ShowAlertMessage;

@@ -2,6 +2,7 @@ local logger = require("logger")
 local millennium = require("millennium")
 
 local ffi = require("ffi")
+local json = require("json")
 
 ffi.cdef[[
 typedef int BOOL;
@@ -125,6 +126,27 @@ local g_pid_out     = ffi.new("DWORD[1]")
 local g_name_buf    = ffi.new("char[260]")
 local g_corner_pref = ffi.new("int[1]", DWMWCP_ROUND)
 local g_no_margins  = ffi.new("MARGINS", {0, 0, 0, 0})
+local g_full_frame  = ffi.new("MARGINS", {-1, -1, -1, -1})
+
+-- "Same glass with or without focus" (on by default). Off restores the previous look:
+-- acrylic over Steam's own extended frame, which turns darker while the window is active.
+local g_steady_glass = true
+
+local function settings_path()
+    return millennium.get_install_path() .. "/plugins/kitsune-mica/settings.json"
+end
+
+local function load_settings()
+    local f = io.open(settings_path(), "r")
+    if not f then return end
+    local data = f:read("*a")
+    f:close()
+    local ok, parsed = pcall(json.decode, data)
+    if ok and type(parsed) == "table" and type(parsed.steady_glass) == "boolean" then
+        g_steady_glass = parsed.steady_glass
+    end
+end
+pcall(load_settings)
 
 -- cast wchar to utf8 string. 
 -- 260 == MAX_PATH, we assume steam is not running from a path longer than that.
@@ -171,7 +193,7 @@ local function EnableBlurBehind(hwnd)
     local policy = ffi.new("ACCENTPOLICY")
     -- Plain blur-behind (3), not acrylic (4): Windows darkens acrylic while the window is active,
     -- so Steam turned darker on every click and lighter again when it lost focus.
-    policy.nAccentState = ACCENT_ENABLE_BLURBEHIND
+    policy.nAccentState = g_steady_glass and ACCENT_ENABLE_BLURBEHIND or 4
     policy.nFlags = ACCENT_FLAG_ENABLE_BLURBEHIND
     policy.nColor = 0x00000000
     policy.nAnimationId = 0
@@ -209,7 +231,7 @@ local function PatchWindowContext(hwnd)
     -- time it gained focus (and lighter when a menu or the taskbar took it). With no extended
     -- frame only the blur below shows, the same in both states.
     if user32.IsWindow(hwnd) == 0 then return end
-    dwmapi.DwmExtendFrameIntoClientArea(hwnd, g_no_margins)
+    dwmapi.DwmExtendFrameIntoClientArea(hwnd, g_steady_glass and g_no_margins or g_full_frame)
 
     if user32.IsWindow(hwnd) == 0 then return end
     if IS_BLUR_BEHIND_COMPATIBLE then
@@ -269,6 +291,22 @@ function PatchAllWindows()
     end
 
     return true
+end
+
+function GetSteadyGlass()
+    return g_steady_glass and "true" or "false"
+end
+
+function SetSteadyGlass(enabled)
+    g_steady_glass = (enabled == true or enabled == "true")
+    local f = io.open(settings_path(), "w")
+    if f then
+        f:write(json.encode({ steady_glass = g_steady_glass }))
+        f:close()
+    end
+    last_patch_time = 0  -- apply right away, past the throttle
+    PatchAllWindows()
+    return GetSteadyGlass()
 end
 
 local function on_load()
