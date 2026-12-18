@@ -166,7 +166,9 @@ end
 
 local function EnableBlurBehind(hwnd)
     local policy = ffi.new("ACCENTPOLICY")
-    policy.nAccentState = 4
+    -- Plain blur-behind (3), not acrylic (4): Windows darkens acrylic while the window is active,
+    -- so Steam turned darker on every click and lighter again when it lost focus.
+    policy.nAccentState = ACCENT_ENABLE_BLURBEHIND
     policy.nFlags = ACCENT_FLAG_ENABLE_BLURBEHIND
     policy.nColor = 0x00000000
     policy.nAnimationId = 0
