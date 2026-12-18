@@ -50,6 +50,7 @@ HWND GetTopWindow(HWND hWndParent);
 HWND GetWindow(HWND hWnd, UINT uCmd);
 DWORD GetWindowThreadProcessId(HWND hWnd, DWORD* lpdwProcessId);
 BOOL IsWindow(HWND hWnd);
+BOOL IsWindowVisible(HWND hWnd);
 int WideCharToMultiByte(UINT CodePage, DWORD dwFlags, const WCHAR *lpWideCharStr, int cchWideChar, char *lpMultiByteStr, int cbMultiByte, const char *lpDefaultChar, int *lpUsedDefaultChar);
 HRESULT DwmSetWindowAttribute(HWND hwnd, DWORD dwAttribute, void* pvAttribute, DWORD cbAttribute);
 
@@ -105,7 +106,10 @@ local MAX_WINDOW_ITER = 10000
 -- backdrop anyway. Real windows (main client, dialogs) are taller than this.
 local MIN_PATCH_HEIGHT = 320
 local g_rect = ffi.new("RECT")
+-- Only visible windows count: Steam's menus (and the Supernav popups) are also short, but they
+-- sit hidden until opened and nothing moves them, so they are patched and keep their blur.
 local function is_toast_sized(hwnd)
+    if user32.IsWindowVisible(hwnd) == 0 then return false end
     if user32.GetWindowRect(hwnd, g_rect) == 0 then return false end  -- can't measure: don't skip
     local h = g_rect.bottom - g_rect.top
     return h > 0 and h < MIN_PATCH_HEIGHT
