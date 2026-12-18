@@ -53,6 +53,8 @@ BOOL IsWindow(HWND hWnd);
 BOOL IsWindowVisible(HWND hWnd);
 int WideCharToMultiByte(UINT CodePage, DWORD dwFlags, const WCHAR *lpWideCharStr, int cchWideChar, char *lpMultiByteStr, int cbMultiByte, const char *lpDefaultChar, int *lpUsedDefaultChar);
 HRESULT DwmSetWindowAttribute(HWND hwnd, DWORD dwAttribute, void* pvAttribute, DWORD cbAttribute);
+typedef struct { int cxLeftWidth; int cxRightWidth; int cyTopHeight; int cyBottomHeight; } MARGINS;
+HRESULT DwmExtendFrameIntoClientArea(HWND hWnd, const MARGINS* pMarInset);
 
 typedef enum _WINDOWCOMPOSITIONATTRIB {
     WCA_ACCENT_POLICY = 19
@@ -122,6 +124,7 @@ end
 local g_pid_out     = ffi.new("DWORD[1]")
 local g_name_buf    = ffi.new("char[260]")
 local g_corner_pref = ffi.new("int[1]", DWMWCP_ROUND)
+local g_no_margins  = ffi.new("MARGINS", {0, 0, 0, 0})
 
 -- cast wchar to utf8 string. 
 -- 260 == MAX_PATH, we assume steam is not running from a path longer than that.
@@ -200,6 +203,13 @@ local function PatchWindowContext(hwnd)
         local ok = EnableRoundedCorners(hwnd)
         if not ok then logger:error("EnableRoundedCorners failed") end
     end
+
+    -- Steam extends the window frame over the whole client area. That frame is drawn with
+    -- Windows' active/inactive caption material, so the window turned darker and greyer every
+    -- time it gained focus (and lighter when a menu or the taskbar took it). With no extended
+    -- frame only the blur below shows, the same in both states.
+    if user32.IsWindow(hwnd) == 0 then return end
+    dwmapi.DwmExtendFrameIntoClientArea(hwnd, g_no_margins)
 
     if user32.IsWindow(hwnd) == 0 then return end
     if IS_BLUR_BEHIND_COMPATIBLE then
