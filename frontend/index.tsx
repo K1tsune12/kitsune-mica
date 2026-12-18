@@ -15,16 +15,20 @@ window.open = function (url?: string | URL, target?: string, features?: string, 
 		return originalOpen(url, target, features, replace);
 	}
 
-	const parsedUrl = new URL(url);
-	const queryParams = parsedUrl.searchParams;
+	// A relative or odd URL makes new URL() throw; this hook replaces Steam's window.open, so a
+	// throw here would stop the window from opening at all. Leave such URLs untouched.
+	try {
+		const parsedUrl = new URL(url);
+		const queryParams = parsedUrl.searchParams;
 
-	const windowFeature = 'createflags';
+		const windowFeature = 'createflags';
 
-	if (queryParams.has(windowFeature) && Patches.TARGET_WINDOW_FLAG.includes(parseInt(queryParams.get(windowFeature) || ''))) {
-		queryParams.set(windowFeature, Patches.NEW_WINDOW_FLAG.toString());
-		parsedUrl.search = queryParams.toString();
-		url = parsedUrl.toString();
-	}
+		if (queryParams.has(windowFeature) && Patches.TARGET_WINDOW_FLAG.includes(parseInt(queryParams.get(windowFeature) || ''))) {
+			queryParams.set(windowFeature, Patches.NEW_WINDOW_FLAG.toString());
+			parsedUrl.search = queryParams.toString();
+			url = parsedUrl.toString();
+		}
+	} catch {}
 
 	// The new window only exists after originalOpen returns, so patch afterwards.
 	// The backend throttles calls to one per 3 s; the second pass catches windows

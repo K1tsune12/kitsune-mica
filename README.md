@@ -26,6 +26,7 @@ pnpm build
 
 ## Changelog
 
+- **v1.0.7** - Steam's menus get the blur again (the December 2026 client made them shorter than the notification-size cutoff). New windows no longer miss the blur after Steam has been idle for a while, and an unusual window address can no longer stop a window from opening.
 - **v1.0.6** - Kitsune Mica now has its own page in Millennium's settings, with a check for updates button. The friends list and chat windows get the blur too.
 - **v1.0.5** - Reduced crashes during heavy notification activity (promotions, lots of notifications at once).
 - **v1.0.4** - Fixed a crash that could happen when a notification appeared right after Steam opened.

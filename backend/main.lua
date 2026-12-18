@@ -74,6 +74,7 @@ typedef struct _WINDOWCOMPOSITIONATTRIBDATA {
 BOOL SetWindowCompositionAttribute(HWND hWnd, WINDOWCOMPOSITIONATTRIBDATA* data);
 typedef struct { LONG left; LONG top; LONG right; LONG bottom; } RECT;
 BOOL GetWindowRect(HWND hWnd, RECT* lpRect);
+unsigned long long GetTickCount64(void);
 ]]
 
 local C = ffi.C
@@ -216,7 +217,9 @@ local function pid_of(hwnd)
 end
 
 function PatchAllWindows()
-    local now = os.clock() * 1000
+    -- Wall-clock milliseconds. os.clock() is CPU time: with Steam mostly idle it advances far slower
+    -- than real time, so "3 s" could block patches for minutes and new windows stayed unblurred.
+    local now = tonumber(C.GetTickCount64())
     if (now - last_patch_time) < PATCH_THROTTLE_MS then return false end
     last_patch_time = now
 
@@ -257,8 +260,7 @@ function PatchAllWindows()
 end
 
 local function on_load()
-    print("Example plugin loaded")
-    logger:info("Example plugin loaded with Millennium version " .. millennium.version())
+    logger:info("Kitsune Mica loaded with Millennium " .. millennium.version())
     millennium.ready()
 end
 
