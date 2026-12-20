@@ -158,20 +158,39 @@ local function wchar_to_utf8(wstr)
     return ffi.string(g_name_buf)
 end
 
--- Steam titles its toast windows "notificationtoasts_<id>" (and the display-number overlay
--- "monitoridentifier"). Toast plugins resize them, and a big trophy card on a scaled display is
--- taller than MIN_PATCH_HEIGHT, so the height check alone let them get blurred and rounded.
-local g_title_buf = ffi.new("WCHAR[64]")
+-- Toast windows ("notificationtoasts_<id>", plus the "monitoridentifier" overlay) are skipped
+-- by title, since toast plugins can make them taller than MIN_PATCH_HEIGHT. A toast plugin that
+-- wants the glass opts in by putting MICA_MARKER in the window's title (document.title in the
+-- toast) and then calling PatchMarkedWindows; marked windows are patched whatever their size.
+local MICA_MARKER = "[mica]"
+local g_title_buf = ffi.new("WCHAR[128]")
 local SKIP_TITLE_PREFIXES = { "notificationtoasts", "monitoridentifier" }
-local function is_skipped_title(hwnd)
-    local n = user32.GetWindowTextW(hwnd, g_title_buf, 64)
-    if n <= 0 then return false end
-    local title = wchar_to_utf8(g_title_buf)
+
+local function window_title(hwnd)
+    local n = user32.GetWindowTextW(hwnd, g_title_buf, 128)
+    if n <= 0 then return nil end
+    return wchar_to_utf8(g_title_buf)
+end
+
+local function is_marked_title(title)
+    return title ~= nil and title:find(MICA_MARKER, 1, true) ~= nil
+end
+
+local function is_skipped_title(title)
     if not title then return false end
     for _, prefix in ipairs(SKIP_TITLE_PREFIXES) do
         if title:sub(1, #prefix) == prefix then return true end
     end
     return false
+end
+
+-- true when the window gets the glass.
+local function should_patch(hwnd, marked_only)
+    local title = window_title(hwnd)
+    if is_marked_title(title) then return true end
+    if marked_only then return false end
+    if is_skipped_title(title) then return false end
+    return not is_toast_sized(hwnd)
 end
 
 -- find all process IDs matching the given executable name (case insensitive)
@@ -267,13 +286,7 @@ local function pid_of(hwnd)
     return tonumber(g_pid_out[0]) or 0
 end
 
-function PatchAllWindows()
-    -- Wall-clock milliseconds. os.clock() is CPU time: with Steam mostly idle it advances far slower
-    -- than real time, so "3 s" could block patches for minutes and new windows stayed unblurred.
-    local now = tonumber(C.GetTickCount64())
-    if (now - last_patch_time) < PATCH_THROTTLE_MS then return false end
-    last_patch_time = now
-
+local function patch_windows(marked_only)
     local targets = find_pids_by_name("steamwebhelper.exe")
     if #targets == 0 then
         logger:info("[PatchAllWindows] No steamwebhelper.exe processes found.")
@@ -292,7 +305,7 @@ function PatchAllWindows()
     while hwnd ~= nil and visited < MAX_WINDOW_ITER do
         visited = visited + 1
         local pid = pid_of(hwnd)
-        if pid ~= 0 and target_set[pid] and not is_toast_sized(hwnd) and not is_skipped_title(hwnd) then
+        if pid ~= 0 and target_set[pid] and should_patch(hwnd, marked_only) then
             local ok, err = pcall(PatchWindowContext, hwnd)
             if ok then
                 patched = patched + 1
@@ -308,6 +321,26 @@ function PatchAllWindows()
     end
 
     return true
+end
+
+function PatchAllWindows()
+    -- Wall-clock milliseconds. os.clock() is CPU time: with Steam mostly idle it advances far slower
+    -- than real time, so "3 s" could block patches for minutes and new windows stayed unblurred.
+    local now = tonumber(C.GetTickCount64())
+    if (now - last_patch_time) < PATCH_THROTTLE_MS then return false end
+    last_patch_time = now
+    return patch_windows(false)
+end
+
+-- For toast plugins: patch only windows whose title carries MICA_MARKER. Its own short throttle,
+-- so a toast is not left waiting behind PatchAllWindows' 3 s one.
+local last_marked_time = 0
+local MARKED_THROTTLE_MS = 250
+function PatchMarkedWindows()
+    local now = tonumber(C.GetTickCount64())
+    if (now - last_marked_time) < MARKED_THROTTLE_MS then return false end
+    last_marked_time = now
+    return patch_windows(true)
 end
 
 function GetSteadyGlass()
