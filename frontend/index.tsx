@@ -1,43 +1,57 @@
 import { callable, ConfirmModal, definePlugin, DialogControlsSection, IconsModule, pluginSelf, showModal, ToggleField } from '@steambrew/client';
 import { UpdateCheckField } from './UpdateCheck';
 
-type OriginalOpenFunction = (url?: string | URL, target?: string, features?: string, replace?: boolean) => Window | null;
-const originalOpen: OriginalOpenFunction = window.open;
+type OpenFunction = (url?: string | URL, target?: string, features?: string, replace?: boolean) => Window | null;
 
-const Patches = {
-	// 18 is the friends list and chat windows; 274 adds the flag that lets DWM blur show through.
-	TARGET_WINDOW_FLAG: [4114, 2, 18],
-	NEW_WINDOW_FLAG: 274,
-};
+// Steam builds popups as about:blank?createflags=N (EWindowCreationFlags). Every client popup
+// carries Hidden (2) at creation; the friends list and chat windows add Resizable (16) and dialog
+// popups add ApplyBrowserScaleToDimensions (4096). Those become Hidden|Resizable|Composited (274):
+// Composited is what lets the DWM blur show through. Minimized (1) is kept as it was, since the
+// friends list opens with it when Steam starts minimized.
+const FLAG_MINIMIZED = 1;
+const TARGET_WINDOW_FLAGS = [4114, 2, 18];
+const NEW_WINDOW_FLAG = 274;
 
-window.open = function (url?: string | URL, target?: string, features?: string, replace?: boolean): Window | null {
-	if (!url) {
-		return originalOpen(url, target, features, replace);
-	}
-
+function rewriteFlags(url: string | URL): string | URL {
 	// A relative or odd URL makes new URL() throw; this hook replaces Steam's window.open, so a
 	// throw here would stop the window from opening at all. Leave such URLs untouched.
 	try {
 		const parsedUrl = new URL(url);
-		const queryParams = parsedUrl.searchParams;
+		const raw = parsedUrl.searchParams.get('createflags');
+		if (raw === null) return url;
+		const flags = parseInt(raw, 10);
+		if (!TARGET_WINDOW_FLAGS.includes(flags & ~FLAG_MINIMIZED)) return url;
+		parsedUrl.searchParams.set('createflags', String(NEW_WINDOW_FLAG | (flags & FLAG_MINIMIZED)));
+		return parsedUrl.toString();
+	} catch {
+		return url;
+	}
+}
 
-		const windowFeature = 'createflags';
+const HOOKED = Symbol.for('kitsune-mica.open');
 
-		if (queryParams.has(windowFeature) && Patches.TARGET_WINDOW_FLAG.includes(parseInt(queryParams.get(windowFeature) || ''))) {
-			queryParams.set(windowFeature, Patches.NEW_WINDOW_FLAG.toString());
-			parsedUrl.search = queryParams.toString();
-			url = parsedUrl.toString();
-		}
+// Steam opens some popups from another popup (owner_window.open), so the hook goes on every
+// window this plugin sees open, not just the main one.
+function hookOpen(target: Window) {
+	try {
+		if ((target as any)[HOOKED]) return;
+		const originalOpen: OpenFunction = target.open.bind(target);
+		target.open = function (url?: string | URL, name?: string, features?: string, replace?: boolean): Window | null {
+			if (!url) return originalOpen(url, name, features, replace);
+			const win = originalOpen(rewriteFlags(url), name, features, replace);
+			if (win) hookOpen(win);
+			// The new window only exists after originalOpen returns, so patch afterwards.
+			// The backend throttles calls to one per 3 s; the second pass catches windows
+			// that open while a previous patch was still inside that window.
+			setTimeout(() => callable<[]>('PatchAllWindows')(), 500);
+			setTimeout(() => callable<[]>('PatchAllWindows')(), 3600);
+			return win;
+		} as OpenFunction;
+		(target as any)[HOOKED] = true;
 	} catch {}
+}
 
-	// The new window only exists after originalOpen returns, so patch afterwards.
-	// The backend throttles calls to one per 3 s; the second pass catches windows
-	// that open while a previous patch was still inside that window.
-	const win = originalOpen(url, target, features, replace);
-	setTimeout(() => callable<[]>('PatchAllWindows')(), 500);
-	setTimeout(() => callable<[]>('PatchAllWindows')(), 3600);
-	return win;
-};
+hookOpen(window);
 
 const ShowAlertMessage = (strTitle: string, strMessage: string) => showModal(<ConfirmModal strTitle={strTitle} strDescription={strMessage} />);
 
@@ -56,8 +70,19 @@ const SettingsPanel = () => {
 		getSteadyGlass().then((v) => setSteady(v === 'true'));
 	}, []);
 
+	// These components come from the Millennium runtime; if a Steam update leaves one undefined,
+	// React would throw and take the whole settings page down. Render what exists instead.
+	const Section = DialogControlsSection ?? 'div';
+	if (!ToggleField) {
+		return (
+			<Section>
+				<UpdateCheckField />
+			</Section>
+		);
+	}
+
 	return (
-		<DialogControlsSection>
+		<Section>
 			<ToggleField
 				label="Same glass with or without focus"
 				description="Keeps Steam's clear glass when its window is active. Off: Windows draws the active window darker and greyer, like Mica."
@@ -69,7 +94,7 @@ const SettingsPanel = () => {
 				}}
 			/>
 			<UpdateCheckField />
-		</DialogControlsSection>
+		</Section>
 	);
 };
 
@@ -81,7 +106,7 @@ export default definePlugin(() => {
 	callable<[]>('PatchAllWindows')();
 	return {
 		title: 'Kitsune Mica',
-		icon: <IconsModule.Settings />,
+		icon: IconsModule?.Settings ? <IconsModule.Settings /> : undefined,
 		content: <SettingsPanel />,
 	} as any;
 });

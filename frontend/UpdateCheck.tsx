@@ -76,6 +76,9 @@ export const UpdateCheckField = () => {
 		label = `Open release v${state.latest}`;
 	}
 
+	// Runtime components; skip the row rather than crash the settings page if one is missing.
+	if (!Field || !DialogButton) return null;
+
 	return (
 		<Field label="Updates" description={description}>
 			<DialogButton

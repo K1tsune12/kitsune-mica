@@ -77,6 +77,7 @@ typedef struct _WINDOWCOMPOSITIONATTRIBDATA {
 BOOL SetWindowCompositionAttribute(HWND hWnd, WINDOWCOMPOSITIONATTRIBDATA* data);
 typedef struct { LONG left; LONG top; LONG right; LONG bottom; } RECT;
 BOOL GetWindowRect(HWND hWnd, RECT* lpRect);
+int GetWindowTextW(HWND hWnd, WCHAR* lpString, int nMaxCount);
 unsigned long long GetTickCount64(void);
 ]]
 
@@ -155,6 +156,22 @@ local function wchar_to_utf8(wstr)
     local res = C.WideCharToMultiByte(CP_UTF8, 0, wstr, -1, g_name_buf, 260, nil, nil)
     if res == 0 then return nil end
     return ffi.string(g_name_buf)
+end
+
+-- Steam titles its toast windows "notificationtoasts_<id>" (and the display-number overlay
+-- "monitoridentifier"). Toast plugins resize them, and a big trophy card on a scaled display is
+-- taller than MIN_PATCH_HEIGHT, so the height check alone let them get blurred and rounded.
+local g_title_buf = ffi.new("WCHAR[64]")
+local SKIP_TITLE_PREFIXES = { "notificationtoasts", "monitoridentifier" }
+local function is_skipped_title(hwnd)
+    local n = user32.GetWindowTextW(hwnd, g_title_buf, 64)
+    if n <= 0 then return false end
+    local title = wchar_to_utf8(g_title_buf)
+    if not title then return false end
+    for _, prefix in ipairs(SKIP_TITLE_PREFIXES) do
+        if title:sub(1, #prefix) == prefix then return true end
+    end
+    return false
 end
 
 -- find all process IDs matching the given executable name (case insensitive)
@@ -275,7 +292,7 @@ function PatchAllWindows()
     while hwnd ~= nil and visited < MAX_WINDOW_ITER do
         visited = visited + 1
         local pid = pid_of(hwnd)
-        if pid ~= 0 and target_set[pid] and not is_toast_sized(hwnd) then
+        if pid ~= 0 and target_set[pid] and not is_toast_sized(hwnd) and not is_skipped_title(hwnd) then
             local ok, err = pcall(PatchWindowContext, hwnd)
             if ok then
                 patched = patched + 1
