@@ -1,4 +1,5 @@
 import { callable, ConfirmModal, definePlugin, DialogControlsSection, IconsModule, pluginSelf, showModal, ToggleField } from '@steambrew/client';
+import { startEarlyTheme } from './earlyTheme';
 import { UpdateCheckField } from './UpdateCheck';
 
 type OpenFunction = (url?: string | URL, target?: string, features?: string, replace?: boolean) => Window | null;
@@ -51,6 +52,7 @@ function hookOpen(target: Window) {
 	} catch {}
 }
 
+startEarlyTheme();
 hookOpen(window);
 
 const ShowAlertMessage = (strTitle: string, strMessage: string) => showModal(<ConfirmModal strTitle={strTitle} strDescription={strMessage} />);

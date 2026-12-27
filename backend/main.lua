@@ -374,7 +374,35 @@ local function on_frontend_loaded()
     PatchAllWindows()
 end
 
+-- Steam shows its window seconds before any plugin frontend runs (Millennium#1039), so the default
+-- look flashes at startup. This patch goes into Steam's own CreatePopup and puts the stylesheets
+-- that frontend/earlyTheme.ts remembered into the main window while it is being created.
+-- Keep the storage key, attribute, suffix and class names in step with that file. If a Steam update
+-- changes CreatePopup the pattern stops matching, Steam runs unpatched and the frontend copy
+-- still applies. No backslashes in the code: the patch engine reads them as group references.
+local EARLY_THEME_JS = [[(w=>{try{
+if(w.name==="SP Desktop_uid0"){
+const s=JSON.parse(localStorage.getItem("kitsune-mica.early-theme")||"null"),d=w.document;
+if(s&&s.links.length){
+const n=s.styles.map(x=>Object.assign(d.createElement("style"),{textContent:x.css})).concat(
+s.links.map(h=>Object.assign(d.createElement("link"),{rel:"stylesheet",href:h+"#kitsune-early"})));
+n.forEach(e=>e.setAttribute("data-kitsune-early",""));
+d.documentElement.classList.add("MillenniumWindow_MainSteamWindow","kitsune-mica");
+d.head.append(...n)}}
+}catch(e){}return w})]]
+
+local PATCHES = {
+    {
+        file = "chunk~[0-9a-f]+[.]js",
+        find = "[{]popup:[A-Za-z_]+,element:[A-Za-z_]+[.]document[.]getElementById[(]`popup_target`[)][}]",
+        transforms = {
+            { match = "popup:([A-Za-z_]+),", replace = "popup:" .. EARLY_THEME_JS .. "(\\1)," },
+        },
+    },
+}
+
 return {
+    patches = PATCHES,
     on_frontend_loaded = on_frontend_loaded,
     on_load = on_load,
     on_unload = on_unload
